@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Los Alamos, 1945 — Neutron Diffusion Simulator</title>
+    <link rel="icon" href="/frontend/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Special+Elite&display=swap"
+      rel="stylesheet"
+    />
+    <script src="/frontend/vendor/chart.umd.js"></script>
+    <style>
+      :root {
+        --bg: #090503;
+        --panel: rgba(23, 15, 10, 0.9);
+        --panel-strong: rgba(34, 22, 13, 0.94);
+        --line: rgba(244, 189, 99, 0.24);
+        --line-strong: rgba(255, 204, 120, 0.42);
+        --amber: #f6c172;
+        --amber-soft: #d79c4d;
+        --text: #f6e3bf;
+        --muted: #c5ab82;
+        --danger: #ef5f4d;
+        --near: #e4a04a;
+        --safe: #5ccf87;
+        --shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at top, rgba(193, 137, 58, 0.16), transparent 28%),
+          linear-gradient(180deg, #0e0906 0%, #090603 62%, #050302 100%);
+        color: var(--text);
+        font-family: 'Courier Prime', monospace;
+      }
+
+      body::before {
+        content: '';
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+        background-size: 26px 26px;
+        mask-image: radial-gradient(circle at center, black 35%, transparent 100%);
+        opacity: 0.45;
+      }
+
+      .shell {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 400px;
+        min-height: 100vh;
+        position: relative;
+      }
+
+      .main-column {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 1.2rem 1.2rem 1rem;
+        gap: 1rem;
+      }
+
+      .header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: stretch;
+        gap: 1rem;
+        padding: 1rem 1.1rem;
+        border: 1px solid var(--line);
+        background: linear-gradient(180deg, rgba(40, 26, 16, 0.96), rgba(18, 12, 8, 0.9));
+        box-shadow: var(--shadow);
+      }
+
+      .header-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+      }
+
+      .eyebrow {
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        font-size: 0.72rem;
+        color: var(--amber-soft);
+      }
+
+      h1 {
+        margin: 0;
+        font-family: 'Special Elite', serif;
+        font-size: clamp(1.9rem, 2.2vw + 1rem, 3rem);
+        line-height: 0.98;
+      }
+
+      .dek {
+        margin: 0;
+        max-width: 58ch;
+        color: var(--muted);
+        font-size: 1rem;
+      }
+
+      .status-rail {
+        display: flex;
+        align-items: stretch;
+        gap: 0.85rem;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.8rem;
+        min-width: 218px;
+        padding: 0.9rem 1rem;
+        border: 1px solid var(--line-strong);
+        background: linear-gradient(180deg, rgba(15, 10, 7, 0.94), rgba(10, 7, 5, 0.8));
+      }
+
+      .status-lamp {
+        width: 14px;
+        height: 14px;
+        border-radius: 999px;
+        box-shadow: 0 0 18px currentColor;
+        color: var(--near);
+        background: currentColor;
+      }
+
+      .status-lamp[data-state='subcritical'] {
+        color: var(--safe);
+      }
+
+      .status-lamp[data-state='near critical'] {
+        color: var(--near);
+      }
+
+      .status-lamp[data-state='supercritical'] {
+        color: var(--danger);
+      }
+
+      .status-lamp[data-state='solving…'],
+      .status-lamp[data-state='awaiting run'],
+      .status-lamp[data-state='initializing'] {
+        color: var(--amber-soft);
+      }
+
+      .status-value {
+        display: block;
+        font-size: 1.35rem;
+        line-height: 1;
+      }
+
+      .drawer-button,
+      .about-toggle {
+        border: 1px solid var(--line-strong);
+        background: linear-gradient(180deg, rgba(67, 42, 18, 0.98), rgba(42, 25, 12, 0.92));
+        color: var(--text);
+        font: inherit;
+        padding: 0.85rem 1rem;
+        cursor: pointer;
+        transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+      }
+
+      .drawer-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.65rem;
+        box-shadow: inset 0 0 0 1px rgba(255, 213, 140, 0.08), 0 10px 30px rgba(0, 0, 0, 0.22);
+      }
+
+      .drawer-button:hover,
+      .about-toggle:hover {
+        transform: translateY(-1px);
+        border-color: rgba(255, 214, 142, 0.58);
+      }
+
+      .drawer-button:active,
+      .about-toggle:active {
+        transform: translateY(0);
+      }
+
+      .drawer-icon {
+        display: inline-grid;
+        place-items: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 999px;
+        background: rgba(255, 204, 120, 0.12);
+        color: var(--amber);
+      }
+
+      .viewport {
+        position: relative;
+        min-height: 690px;
+        border: 1px solid var(--line);
+        background:
+          radial-gradient(circle at 50% 52%, rgba(131, 84, 43, 0.42), rgba(12, 8, 5, 0.92) 38%, rgba(6, 4, 3, 1) 76%),
+          linear-gradient(180deg, rgba(16, 11, 8, 0.92), rgba(7, 5, 4, 0.98));
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+
+      .viewport::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(circle at 50% 50%, rgba(255, 194, 100, 0.18), transparent 22%),
+          linear-gradient(90deg, rgba(255, 194, 100, 0.03), transparent 30%, transparent 70%, rgba(255, 194, 100, 0.03));
+      }
+
+      #scene {
+        position: absolute;
+        inset: 0;
+      }
+
+      .scene-message {
+        position: absolute;
+        top: 1.1rem;
+        left: 1.1rem;
+        z-index: 3;
+        max-width: 420px;
+        padding: 0.8rem 0.95rem;
+        border: 1px solid rgba(255, 214, 142, 0.26);
+        background: rgba(18, 12, 8, 0.7);
+        color: #f8e6c0;
+        backdrop-filter: blur(10px);
+      }
+
+      .scene-message[data-tone='warning'] {
+        border-color: rgba(255, 174, 102, 0.42);
+      }
+
+      .scene-message[data-tone='error'] {
+        border-color: rgba(239, 95, 77, 0.46);
+      }
+
+      .chart-panel {
+        position: absolute;
+        right: 1rem;
+        bottom: 1rem;
+        width: min(500px, calc(100% - 2rem));
+        height: 285px;
+        padding: 0.95rem 1rem 0.75rem;
+        background: linear-gradient(180deg, rgba(20, 13, 9, 0.96), rgba(11, 8, 6, 0.93));
+        border: 1px solid rgba(255, 204, 120, 0.3);
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.26);
+        backdrop-filter: blur(14px);
+        z-index: 2;
+      }
+
+      .chart-panel h2,
+      .sidebar h2 {
+        margin: 0 0 0.2rem;
+        font-family: 'Special Elite', serif;
+        font-size: 1.16rem;
+      }
+
+      .chart-panel p,
+      .sidebar p,
+      .sidebar li {
+        color: var(--muted);
+        font-size: 0.92rem;
+        line-height: 1.5;
+      }
+
+      .chart-status {
+        margin-top: 0.35rem;
+        color: #f3ca86;
+        font-size: 0.8rem;
+      }
+
+      .chart-wrap {
+        position: relative;
+        height: calc(100% - 3.3rem);
+        margin-top: 0.35rem;
+      }
+
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        padding: 1.2rem 1.2rem 1rem 0;
+      }
+
+      .panel {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        box-shadow: var(--shadow);
+        padding: 1rem;
+      }
+
+      .hero-metric {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 0.85rem;
+        align-items: end;
+        margin-top: 0.8rem;
+        padding: 0.95rem 1rem;
+        border: 1px solid rgba(255, 205, 124, 0.16);
+        background: linear-gradient(180deg, rgba(53, 33, 17, 0.56), rgba(29, 19, 11, 0.4));
+      }
+
+      .hero-value {
+        font-size: 2.2rem;
+        line-height: 1;
+        color: #fff0cf;
+      }
+
+      .hero-sub {
+        display: block;
+        color: var(--muted);
+        font-size: 0.8rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .status-chip {
+        display: inline-flex;
+        align-items: center;
+        margin-bottom: 0.45rem;
+        padding: 0.28rem 0.62rem;
+        border: 1px solid rgba(255, 204, 120, 0.28);
+        background: rgba(255, 204, 120, 0.09);
+        color: #ffe1a7;
+        font-size: 0.76rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .status-chip[data-state='subcritical'] {
+        color: #8eebb2;
+        border-color: rgba(92, 207, 135, 0.28);
+        background: rgba(92, 207, 135, 0.08);
+      }
+
+      .status-chip[data-state='near critical'] {
+        color: #ffd495;
+        border-color: rgba(228, 160, 74, 0.3);
+        background: rgba(228, 160, 74, 0.08);
+      }
+
+      .status-chip[data-state='supercritical'] {
+        color: #ffae9f;
+        border-color: rgba(239, 95, 77, 0.34);
+        background: rgba(239, 95, 77, 0.08);
+      }
+
+      .metric-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+        margin-top: 0.85rem;
+      }
+
+      .metric {
+        padding: 0.85rem;
+        border: 1px solid rgba(233, 184, 100, 0.14);
+        background: rgba(45, 29, 17, 0.36);
+      }
+
+      .metric span {
+        display: block;
+      }
+
+      .metric .label {
+        color: var(--muted);
+        font-size: 0.74rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+
+      .metric .value {
+        margin-top: 0.42rem;
+        color: var(--text);
+        font-size: 1.18rem;
+      }
+
+      .note {
+        padding: 0.85rem;
+        background: rgba(41, 26, 16, 0.54);
+        border-left: 2px solid var(--amber-soft);
+      }
+
+      .about-body[hidden] {
+        display: none;
+      }
+
+      .about-toggle {
+        width: 100%;
+        text-align: left;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .about-list {
+        padding-left: 1rem;
+        margin: 0.8rem 0 0;
+      }
+
+      .panel-note {
+        padding: 0.75rem 0.85rem;
+        border: 1px dashed rgba(255, 205, 124, 0.22);
+        color: #f3ce95;
+        background: rgba(30, 19, 10, 0.42);
+      }
+
+      #gui-host .lil-gui {
+        --background-color: rgba(24, 16, 10, 0.96);
+        --widget-color: rgba(55, 36, 19, 0.92);
+        --hover-color: rgba(94, 60, 27, 0.98);
+        --focus-color: rgba(167, 118, 51, 0.28);
+        --number-color: #ffd07d;
+        --string-color: #f8dca7;
+        --text-color: #f0dab5;
+        --title-background-color: rgba(12, 8, 5, 0.92);
+        --title-text-color: #f0c781;
+        --folder-indent: 12px;
+        width: 100% !important;
+      }
+
+      .footer-line {
+        font-size: 0.8rem;
+        color: #9b825f;
+      }
+
+      @media (min-width: 981px) {
+        .drawer-button {
+          display: none;
+        }
+      }
+
+      @media (max-width: 980px) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .sidebar {
+          position: fixed;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          width: min(92vw, 396px);
+          padding: 1rem;
+          background: rgba(8, 5, 3, 0.98);
+          transform: translateX(105%);
+          transition: transform 220ms ease;
+          z-index: 30;
+          overflow-y: auto;
+        }
+
+        .sidebar[data-open='true'] {
+          transform: translateX(0);
+        }
+
+        .header {
+          grid-template-columns: 1fr;
+        }
+
+        .status-rail {
+          justify-content: space-between;
+          flex-wrap: wrap;
+        }
+
+        .status-pill {
+          min-width: 0;
+          flex: 1 1 240px;
+        }
+
+        .viewport {
+          min-height: 620px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <main class="main-column">
+        <header class="header">
+          <div class="header-copy">
+            <span class="eyebrow">Los Alamos, 1945</span>
+            <h1>Neutron Diffusion Simulator</h1>
+            <p class="dek">
+              One-speed spherical diffusion, tamper savings, and critical-mass intuition rendered as a
+              wartime calculation board.
+            </p>
+          </div>
+          <div class="status-rail">
+            <div class="status-pill">
+              <span class="status-lamp" data-status-lamp data-state="awaiting run"></span>
+              <div>
+                <div class="eyebrow" style="letter-spacing: 0.12em; font-size: 0.64rem">assembly state</div>
+                <strong class="status-value" data-status-text>awaiting run</strong>
+              </div>
+            </div>
+            <button class="drawer-button" type="button" data-drawer-toggle aria-expanded="false">
+              <span class="drawer-icon" data-drawer-icon>→</span>
+              <span data-drawer-label>Open instrument panel</span>
+            </button>
+          </div>
+        </header>
+
+        <section class="viewport">
+          <div id="scene" aria-label="3D neutron flux sphere"></div>
+          <div class="scene-message" data-scene-message>Loading visualization systems…</div>
+          <aside class="chart-panel">
+            <h2>Radial flux profile</h2>
+            <p>Normalized φ(r), with core/tamper interface and the historical critical-radius marker.</p>
+            <p class="chart-status" data-chart-message>Preparing charting engine…</p>
+            <div class="chart-wrap">
+              <canvas id="flux-chart"></canvas>
+            </div>
+          </aside>
+        </section>
+      </main>
+
+      <aside class="sidebar" data-sidebar data-open="false">
+        <section class="panel">
+          <h2>Results ledger</h2>
+          <p>Fast estimate for k-effective, geometric buckling, and critical mass.</p>
+          <div class="hero-metric">
+            <div class="hero-value" data-k-eff>—</div>
+            <div>
+              <span class="status-chip" data-status-chip data-state="awaiting run">Awaiting Run</span>
+              <span class="hero-sub">effective multiplication</span>
+            </div>
+          </div>
+          <div class="metric-grid">
+            <div class="metric">
+              <span class="label">critical radius</span>
+              <span class="value" data-critical-radius>—</span>
+            </div>
+            <div class="metric">
+              <span class="label">critical mass</span>
+              <span class="value" data-critical-mass>—</span>
+            </div>
+            <div class="metric">
+              <span class="label">tamper savings</span>
+              <span class="value" data-savings>—</span>
+            </div>
+            <div class="metric">
+              <span class="label">assembly state</span>
+              <span class="value" data-status-text-secondary>live after startup</span>
+            </div>
+          </div>
+          <p class="note" data-boundary>Extrapolated boundary pending.</p>
+          <p class="note" data-sweep-note>
+            Radius sweep 1–20 cm will summarize where the assembly crosses critical.
+          </p>
+        </section>
+
+        <section class="panel">
+          <h2>Instrument board</h2>
+          <p>Use “tamper” in the language of the Serber Primer and watch the diffusion field settle.</p>
+          <div id="gui-host">
+            <div class="panel-note" data-controls-fallback>Preparing calculation board controls…</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <button class="about-toggle" type="button" data-about-toggle aria-expanded="false">
+            <span>About the method</span>
+            <span>+</span>
+          </button>
+          <div class="about-body" data-about-body hidden>
+            <p>
+              This app models a fast spherical assembly with the steady one-speed diffusion equation rather
+              than Monte Carlo transport. It is meant to echo the pre-digital calculation workflow carried
+              out by Los Alamos physicists and the “human computers” who tabulated diffusion, leakage, and
+              tamper savings by hand.
+            </p>
+            <ul class="about-list">
+              <li>Bare core and core + tamper modes are both available.</li>
+              <li>Continuity of flux and neutron current is enforced at the interface.</li>
+              <li>Historical bare critical radii are used as calibration anchors for this simplified model.</li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Materials note</h2>
+          <p class="note" data-material-note>
+            Material constants will be loaded from the FastAPI backend after startup.
+          </p>
+          <p class="footer-line">Reference framing: Serber Primer (LA-1) and open fast-reactor diffusion tables.</p>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="/frontend/main.js"></script>
+  </body>
+</html>
